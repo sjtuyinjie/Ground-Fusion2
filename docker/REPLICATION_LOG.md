@@ -15,7 +15,7 @@ data: "M2DGR-plus anomaly (1.5 GB, the copy of our Ground-Fusion replication) an
 demo: plays the anomaly bag through the released run_m2dgrp.launch (LIO, VIO and switching), undisturbed and with disturbed LiDAR scans, 3 runs each, and computes the ATE of the fused output, the LIO and the VIO
 run_command: ./docker/build_upstream.sh && docker build -f docker/Dockerfile.demo -t ground-fusion2:demo docker && docker run --rm -v <data>:/data:ro ground-fusion2:demo
 result: partial
-result_detail: "No sequence of the paper (M3DGR) could be obtained, so its tables are not checked. M2DGR-plus anomaly, 3 runs each: undisturbed fused ATE 0.025 m (equal to the LIO, VIO 0.101); 0.5 m noise on the LiDAR for 10 s is not detected and fused and LIO both reach 19.2 m; with a 20 degree LiDAR view the switch works, 0.158 against 0.334 m for the LIO; the LIO gives no pose with 15 Hz images; criterion fixed before the runs: FAIL"
+result_detail: "No sequence of the paper (M3DGR) could be obtained, so its tables are not checked. M2DGR-plus anomaly, 3 runs each: undisturbed fused ATE 0.025 m (equal to the LIO, VIO 0.101); 0.5 m noise on the LiDAR for 10 s is not detected and fused and LIO both reach 19.2 m; with a 20 degree LiDAR view the switch works, 0.158 against 0.334 m for the LIO; the LIO gives no useful output with 15 Hz images; criterion fixed before the runs: FAIL"
 fixes: "direct Google Drive address for thirdparty.zip; archive.ubuntu.com and packages.ros.org in place of two Chinese mirrors; fewer compiler jobs; output_path of the VIO config replaced; RViz off; Xvfb and software OpenGL for the mesh node; no change in the authors' code in the demo image"
 image_size: 8.08 GB
 build_minutes: 30
@@ -36,9 +36,9 @@ So the result is partial, whatever the demo prints. On another dataset with a re
 - **The switch did not react to noisy LiDAR data in our test**: with 0.5 m of Gaussian noise on the points for 10 s, the LIO and the fused output both drift by 18 to 22 m, while the VIO stays at 0.10 m.
   The released detector looks only at the directions of the plane normals, and noise makes these look better, not worse. The paper's condition also has a residual test, which is not in the released code.
 - **The switch does work when the LiDAR sees too little**: with a 20 degree field of view for 10 s, the fused error is lower than the LIO error in 3 of 3 runs (mean 0.158 against 0.334 m).
-- **The LIO needs about three images per LiDAR scan.** With 15 Hz images and 10 Hz scans, as in M2DGR, it gives no pose at all.
+- **The LIO needs about three images per LiDAR scan.** With 15 Hz images and 10 Hz scans, as in M2DGR, it gives no pose in 3 of 4 runs, and only 48 late ones in the other.
 
-The criterion was fixed before the first run. Its second part (noise) is not met, so the demo prints FAIL.
+The criterion was fixed before the first run. Its second part (noise) is not met, so the demo printed FAIL. The version in this branch prints each criterion with the same limits, and its exit code covers only C1 (`STRICT=1` for both).
 
 ## Repository
 
@@ -132,7 +132,7 @@ Neither of these two code changes alone explains the difference. The cause is no
 | 30 Hz | first 150 s (about 100 m), 0.35x, 3 runs | 1494 in each | 0.129 in each |
 | 30 Hz | full speed, 1 run | 2207, for 220 of 491 s | 0.186 |
 
-`getMeasureMents()` cuts the data at image times and drops the first two images of each batch, so a scan needs at least three images. This would explain closed issue #2 (no trajectory on M2DGR). It is tested with grey images,
+`getMeasureMents()` cuts the data at image times and drops the first two images of each batch, so a scan needs at least three images. This may explain closed issue #2 (no trajectory on M2DGR). It is tested with grey images,
 not with the real camera bag. At full speed the LIO did not keep up on 3 shared cores.
 
 Demo output of the main runs (the narrow-view case was added to the default later):
@@ -165,7 +165,7 @@ docker run --rm -e RUNS=1 -e "CASES=wheel0||wheel=0" -v <data>:/data:ro ground-f
 docker run --rm -e OUT=/out -v <data>:/data:ro -v <out>:/out ground-fusion2:demo /opt/demo/run_mesh.sh
 ```
 
-`build_upstream.sh` was not run as one script: I ran its steps by hand (download, folder, changed Dockerfile, build).
+In the first replication the steps of `build_upstream.sh` were run by hand; later it was run as one script (see "Checks before the pull request").
 
 ## Limitations / notes
 
@@ -175,6 +175,69 @@ docker run --rm -e OUT=/out -v <data>:/data:ro -v <out>:/out ground-fusion2:demo
 - The noise test is ours. It does not show that Table VIII is wrong.
 - The LIO publishes `/odom`, also the name of the wheel topic of the VIO. No harm in the run that I checked: all 223 LIO messages were older than the last wheel message, so the VIO's stamp guard drops them.
 - `vins_node` ends with "terminate called without an active exception" on Ctrl-C, after the trajectory is written.
+
+## Checks before the pull request (2026-12-25)
+
+**Images per scan.** The first two images of each batch are dropped. This fits a 30 Hz camera and 10 Hz scans: one image per scan is left. The README of M3DGR gives 15 Hz for the RealSense,
+but the TartanVO node that the authors adapted for M3DGR steps its time by 1/30 s, so its bags probably have 30 Hz. The README of M2DGR also gives 15 Hz, and a user counted 2490 images in 172.5 s of gate_01 (M2DGR issue 65).
+Two changes were tested in copies of the image. LIO alone, first 60 s of M2DGR street_08 (LiDAR and IMU of the dataset, grey images), 0.5x:
+
+| Code | Images | Runs | Poses | ATE (m) |
+| --- | --- | --- | --- | --- |
+| released | 30 Hz | 2 | 591 in each | 0.084 |
+| released | 15 Hz | 4 (one in the first replication) | 0, 0, 0 and 48 | 0.90 in the last one |
+| A: always keep the last image | 30 Hz | 2 | 609 in each | 0.084 |
+| A | 15 Hz | 3 | 587 in each | 0.084 |
+| A | 10 Hz | 1 | 580 | 0.085 |
+| B: `img_skip` in the config, default 2 | 30 Hz, default | 1 | 591 | 0.084 |
+| B, `img_skip: 0` | 15 Hz | 3 | 883 in each | 0.084 |
+| B, `img_skip: 1` | 15 Hz | 1 | 295 | 0.085 |
+
+The 48 poses of the released code at 15 Hz start only after 39 s, so "no pose at all" in the first replication is not always true; probably some images arrived late, so that three were in one batch.
+Change A has a disadvantage: on the anomaly bag (15 Hz images, 5 Hz scans) it also uses batches with only one or two images, the slices become shorter, and the output switches for a moment 5 or 6 times per run.
+The fused ATE is then 0.038 and 0.033 m (2 runs) instead of 0.025 m. Change B does not touch the other datasets, so it is the better one:
+
+```diff
+ lidarodom.h
+           double delay_time_;
++          int img_skip_ = 2; // images dropped at the start of each batch
+ lidarodom.cpp
+           delay_time_ = yaml["delay_time"].as<double>();
++          if (yaml["img_skip"]) img_skip_ = yaml["img_skip"].as<int>();
+-                    if (count > 2 && img_time_buffer_.front() >= begin_time)
++                    if (count > img_skip_ && img_time_buffer_.front() >= begin_time)
+ config/m2dgr.yaml
++img_skip: 0
+```
+
+Not tested with the real camera images of M2DGR.
+
+**README, Docker section.** The `wget` line was tested again: it saves a 2.4 kB web page. This line works:
+`wget -O thirdparty.zip 'https://drive.usercontent.google.com/download?id=1umjPqhYcBjMMFPogh5NlPa7JLTkwftNW&export=download&confirm=t'`.
+
+**Search for Eqs. (1) to (3).** The repository has one branch and no other version of the residual test, the optimisation of Eq. (2) or the smoothing of Eq. (3), neither in the LIO, the VIO, the mesh node and the launch files
+nor in the older commits of `lidarodom.cpp`. `beta_*` in the configs belongs to CT-ICP.
+
+**Fresh clone.** `build_upstream.sh` and the default demo were run from a fresh clone of this branch, without build cache. The first script took 33 min with 2 compiler jobs (with the 311 MB download; the ROS base image was already
+on the computer), the demo image 2 min and the demo 17 min on 3 cores (exit code 0, because it covers only C1). Together with the first runs, 6 runs per case (mean, min to max):
+undisturbed fused 0.025; noise 19.6 (17.7 to 22.1), fused equal to the LIO; narrow view fused 0.130 (0.075 to 0.266) against 0.301 (0.086 to 0.667) for the LIO, better in 6 of 6 runs,
+and better than the VIO alone (0.101) in 3 of 6.
+
+```
+[demo] released       fused runs=3 ate mean=0.025 min=0.025 max=0.025 coverage min=0.961
+[demo] released       lio   runs=3 ate mean=0.025 min=0.025 max=0.025 coverage min=0.961
+[demo] released       vio   runs=3 ate mean=0.101 min=0.101 max=0.101 coverage min=0.970
+[demo] noise0.5       fused runs=3 ate mean=19.951 min=17.916 max=22.080 coverage min=0.966
+[demo] noise0.5       lio   runs=3 ate mean=19.951 min=17.916 max=22.080 coverage min=0.966
+[demo] noise0.5       vio   runs=3 ate mean=0.101 min=0.101 max=0.101 coverage min=0.970
+[demo] sector10       fused runs=3 ate mean=0.102 min=0.084 max=0.138 coverage min=0.966
+[demo] sector10       lio   runs=3 ate mean=0.267 min=0.106 max=0.590 coverage min=0.966
+[demo] sector10       vio   runs=3 ate mean=0.101 min=0.101 max=0.101 coverage min=0.970
+[demo] C1 mean fused ATE 0.025 m (limit 0.15), coverage 0.961: ok
+[demo] C2 fused / LIO ATE = 1.00 (limit 0.5; paper 0.27 and 0.06), fused better in 0 of 3 runs: NOT ok
+[demo] sector10 (no criterion): fused better than the LIO in 3 of 3 runs
+[demo] RESULT: C1 PASS, C2 FAIL; the exit code covers C1 only (STRICT=1 for both)
+```
 
 ## Reviewer note (2026-12-25)
 
