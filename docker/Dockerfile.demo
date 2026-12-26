@@ -1,0 +1,22 @@
+# Ground-Fusion++ (IROS 2025): headless demo on top of the authors' image (Ground-Fusion++/docker/Dockerfile), CPU only.
+#
+# 1. Authors' image (their third-party archive comes from the public Google Drive link of the README, 311 MB):
+#      ./docker/build_upstream.sh            # builds groundfusion2:latest in a temporary folder
+# 2. Demo image, from the root of the repository:
+#      docker build -f docker/Dockerfile.demo -t ground-fusion2:demo docker
+# 3. Data: anomaly.bag of M2DGR-plus (1.5 GB, link in https://github.com/SJTU-ViSYS/M2DGR-plus, browser download) and
+#    gt/anomaly.txt of the same repository saved as anomaly_gt.txt, both in one folder <data>.
+#      docker run --rm -v <data>:/data:ro ground-fusion2:demo
+# Settings: see docker/run_demo.sh
+ARG BASE=groundfusion2:latest
+FROM ${BASE}
+RUN apt-get update && apt-get install -y --no-install-recommends python3-pip xvfb imagemagick \
+    && rm -rf /var/lib/apt/lists/*
+RUN pip3 install --no-cache-dir --retries 10 evo==1.13.5 "numpy<1.24"
+COPY *.py *.sh /opt/demo/
+# The workspace is in /root; the LIO node writes its timing table to lio/log.
+RUN useradd -m -u 1000 gf && chmod 755 /root && chmod +x /opt/demo/*.sh \
+    && chown -R gf /root/ws/src/Ground-Fusion++/lio/log
+USER gf
+ENV ROSCONSOLE_STDOUT_LINE_BUFFERED=1 PYTHONUNBUFFERED=1
+CMD ["/opt/demo/run_demo.sh"]
